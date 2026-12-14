@@ -54,6 +54,18 @@ def _template_params(*parts: Any) -> list[str]:
     return out[:5]
 
 
+def _place_tag(facts: dict[str, Any]) -> str:
+    biz = facts.get("biz")
+    loc = facts.get("locality") or facts.get("city")
+    if biz and loc:
+        return f" at {biz} ({loc})"
+    if biz:
+        return f" at {biz}"
+    if loc:
+        return f" in {loc}"
+    return ""
+
+
 def compose(
     category: dict[str, Any] | None,
     merchant: dict[str, Any],
@@ -132,41 +144,75 @@ def _research(slug, mix, who, facts, category, merchant, trigger, customer, payl
     source = item.get("source") or facts.get("digest_source")
     n = item.get("trial_n") or facts.get("digest_n")
     summary = item.get("summary") or facts.get("digest_summary") or ""
+    ptag = _place_tag(facts)
     cohort = ""
     if facts.get("high_risk"):
-        cohort = f" Relevant to your {num(facts['high_risk'])} high-risk adult patients."
+        cohort = f" Directly relevant to your {num(facts['high_risk'])} high-risk adult patients{ptag}."
+    elif ptag:
+        cohort = f" Relevant for{ptag}."
     n_bit = f" {num(n)}-patient trial." if n else ""
-    cite = f" — {source}" if source else ""
-    hook = title or "New category digest item landed."
+    cite = f" ({source})" if source else ""
+    hook = title or "New category digest item landed"
     if mix:
         body = (
-            f"{who}, digest drop: {hook}.{n_bit}{cohort} "
-            f"{summary[:180] if summary else ''}{cite} "
-            "2-min abstract. Want me to pull it + draft a patient WhatsApp you can share?"
+            f"{who}, digest drop: {hook}{cite}.{n_bit}{cohort} "
+            f"{summary[:180] if summary else ''} "
+            "2-min abstract + patient WhatsApp draft ready hai — bheju? Reply YES."
         )
     else:
         body = (
-            f"{who}, a category digest item landed: {hook}.{n_bit}{cohort} "
-            f"{summary[:180] if summary else ''}{cite} "
-            "Worth a 2-min look. Want me to pull the abstract and draft a patient-ed note?"
+            f"{who}, clinical digest: {hook}{cite}.{n_bit}{cohort} "
+            f"{summary[:180] if summary else ''} "
+            "Want the 2-min abstract and a ready-to-share patient note? Reply YES."
         )
-    return body.strip(), _cta_yes("pull the abstract + draft"), "Research digest grounded in category digest + merchant cohort.", "vera_research_digest_v1"
+    return (
+        body.strip(),
+        _cta_yes("pull the abstract + draft"),
+        "Research digest grounded in category digest, trial stats, source, and merchant cohort.",
+        "vera_research_digest_v1",
+    )
 
 
 def _regulation(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     item = digest_item(category, payload.get("top_item_id")) or {}
     deadline = payload.get("deadline_iso") or item.get("date")
     title = item.get("title") or "Regulation update in your category"
-    source = item.get("source") or ""
+    source = item.get("source") or facts.get("digest_source") or ""
+    summary = item.get("summary") or facts.get("digest_summary") or ""
     action = item.get("actionable") or "Audit your setup against the circular."
+    ptag = _place_tag(facts)
     dl = f" Deadline: {deadline}." if deadline else ""
-    body = (
-        f"{who}, compliance ping — {title}.{dl} Source: {source}. {action} "
-        "Want a 5-line SOP checklist for the clinic?"
-        if slug == "dentists"
-        else f"{who}, regulation change: {title}.{dl} {action} Want a one-page checklist?"
+    src_bit = f" ({source})" if source else ""
+    sum_bit = f" {summary[:140]}" if summary else ""
+
+    if slug == "dentists":
+        if mix:
+            body = (
+                f"{who}, compliance update{ptag} — {title}{src_bit}.{dl}{sum_bit} "
+                f"{action} Audit risk se bachne ke liye 5-line clinic SOP checklist bheju? Reply YES."
+            )
+        else:
+            body = (
+                f"{who}, compliance update{ptag} — {title}{src_bit}.{dl}{sum_bit} "
+                f"{action} Want the 5-line clinic SOP checklist before the deadline? Reply YES."
+            )
+    else:
+        if mix:
+            body = (
+                f"{who}, compliance update{ptag} — {title}{src_bit}.{dl}{sum_bit} "
+                f"{action} 1-page checklist bheju taaki setup ready rahe? Reply YES."
+            )
+        else:
+            body = (
+                f"{who}, regulation update{ptag} — {title}{src_bit}.{dl}{sum_bit} "
+                f"{action} Want a 1-page checklist to stay compliant? Reply YES."
+            )
+    return (
+        body,
+        _cta_yes("send the SOP checklist"),
+        "Regulation trigger grounds digest title, source, summary, deadline, clinic name, locality, and language pref.",
+        "vera_compliance_v1",
     )
-    return body, _cta_yes("send the SOP checklist"), "Regulation trigger cites digest source and deadline only.", "vera_compliance_v1"
 
 
 def _recall(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -179,23 +225,23 @@ def _recall(slug, mix, who, facts, category, merchant, trigger, customer, payloa
         labels = [s.get("label") for s in slots if s.get("label")]
         slot_txt = " Slots: " + " / ".join(labels[:2]) + "."
     offer = facts.get("offer")
-    offer_bit = f" {offer}." if offer else ""
+    offer_bit = f" Active offer: {offer}." if offer else ""
     biz = facts.get("biz") or "the clinic"
+    loc = facts.get("locality")
+    biz_loc = f"{biz} ({loc})" if loc else biz
     if mix:
         body = (
-            f"Hi {name}, {biz} here. Last visit {last}."
-            f"{' 6-month recall due ' + due + '.' if due else ' Recall window is open.'}"
-            f"{slot_txt}{offer_bit} Reply 1 for the first slot, or tell us a time that works."
+            f"Hi {name}, {biz_loc} se reminder. Last visit {last}."
+            f"{' 6-month recall due ' + due + '.' if due else ' Recall window open hai.'}"
+            f"{slot_txt}{offer_bit} Pehla slot hold karne ke liye Reply YES."
         )
-        cta = "Reply 1 to book the first slot"
     else:
         body = (
-            f"Hi {name}, {biz} here. Last visit {last}."
+            f"Hi {name}, {biz_loc} here. Last visit {last}."
             f"{' Recall due ' + due + '.' if due else ' Your recall window is open.'}"
-            f"{slot_txt}{offer_bit} Reply YES to hold a slot."
+            f"{slot_txt}{offer_bit} Reply YES to hold a slot before they fill up."
         )
-        cta = _cta_yes("hold a slot")
-    return body, cta, "Customer recall uses last visit, due date, slots, and catalog offer only.", "vera_recall_v1"
+    return body, _cta_yes("hold a slot"), "Customer recall uses last visit, due date, slots, locality, and catalog offer.", "vera_recall_v1"
 
 
 def _perf_dip(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -209,22 +255,28 @@ def _perf_dip(slug, mix, who, facts, category, merchant, trigger, customer, payl
     views = facts.get("views")
     peer_ctr = facts.get("peer_ctr")
     offer = facts.get("offer")
-    place = facts.get("place")
+    ptag = _place_tag(facts)
     extra = ""
     if metric == "calls" and calls is not None:
         extra = f" 30d calls now {num(calls)}."
     if metric == "views" and views is not None:
         extra = f" 30d views now {num(views)}."
-    base = f" vs your baseline {num(baseline)}." if baseline is not None else ""
+    base = f" vs baseline {num(baseline)}." if baseline is not None else ""
     peer_bit = ""
     if peer_ctr is not None and facts.get("ctr") is not None:
-        peer_bit = f" Your CTR {facts['ctr']} vs peer {peer_ctr}."
-    offer_bit = f" Fastest lever: push {offer} on GBP." if offer else " Fastest lever: a service+price post on GBP."
-    body = (
-        f"{who}, {place}: {metric} {pct(delta)} in {window}.{extra}{base}{peer_bit}"
-        f"{offer_bit} Want me to draft the post (you just approve)?"
-    )
-    return body, _cta_yes("draft the GBP post"), "Perf dip uses trigger delta + merchant snapshot + peer CTR.", "vera_perf_dip_v1"
+        peer_bit = f" Your CTR {facts['ctr']} vs local peer avg {peer_ctr}."
+    offer_bit = f" Fastest recovery lever: push {offer} on GBP." if offer else " Fastest recovery lever: a service+price post on GBP."
+    if mix:
+        body = (
+            f"{who}{ptag}: {metric} {pct(delta)} in {window}.{extra}{base}{peer_bit}"
+            f"{offer_bit} GBP post draft ready karu (aapko bas approve karna hai)? Reply YES."
+        )
+    else:
+        body = (
+            f"{who}{ptag}: {metric} {pct(delta)} in {window}.{extra}{base}{peer_bit}"
+            f"{offer_bit} Want me to draft the GBP recovery post now? Reply YES."
+        )
+    return body, _cta_yes("draft the GBP post"), "Perf dip uses business name, locality, trigger delta, snapshot, and peer CTR.", "vera_perf_dip_v1"
 
 
 def _renewal(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -233,14 +285,21 @@ def _renewal(slug, mix, who, facts, category, merchant, trigger, customer, paylo
         days = facts.get("days_remaining")
     plan = payload.get("plan") or facts.get("plan")
     amount = payload.get("renewal_amount")
-    amt = f" ₹{num(amount)}" if amount else ""
+    amt = f" (₹{num(amount)})" if amount else ""
+    ptag = _place_tag(facts)
     dip = facts.get("calls_pct")
-    dip_bit = f" Calls already {pct(dip)} this week — listing maintenance pauses if Pro lapses." if dip is not None else ""
-    body = (
-        f"{who}, {plan or 'Pro'} has {days} days left.{amt}.{dip_bit} "
-        "I can keep posts + offer live if we renew this week. Want the 1-tap renewal link?"
-    )
-    return body, _cta_yes("send the renewal link"), "Renewal uses days remaining, plan, amount, and live dip if present.", "vera_renewal_v1"
+    dip_bit = f" Calls already {pct(dip)} this week — listing visibility pauses if {plan or 'Pro'} lapses." if dip is not None else f" Listing posts pause if {plan or 'Pro'} lapses."
+    if mix:
+        body = (
+            f"{who}{ptag}, {plan or 'Pro'} mein sirf {days} days bache hain{amt}.{dip_bit} "
+            "1-tap renewal link bheju taaki posts aur offers live rahein? Reply YES."
+        )
+    else:
+        body = (
+            f"{who}{ptag}, {plan or 'Pro'} has {days} days left{amt}.{dip_bit} "
+            "Want the 1-tap renewal link to keep your posts and offers live? Reply YES."
+        )
+    return body, _cta_yes("send the renewal link"), "Renewal uses business name, days remaining, plan, amount, and live dip.", "vera_renewal_v1"
 
 
 def _festival(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -248,15 +307,21 @@ def _festival(slug, mix, who, facts, category, merchant, trigger, customer, payl
     date = payload.get("date")
     days = payload.get("days_until")
     offer = facts.get("offer")
-    place = facts.get("locality") or facts.get("city")
-    when = f" {date}" if date else ""
-    until = f" ({days} days)" if days is not None else ""
-    offer_bit = f" Lead with {offer}." if offer else " Lead with a service+price, not a vague % off."
-    body = (
-        f"{who}, {fest}{when}{until} — {place} usually books out early. {offer_bit} "
-        "Want a 3-post GBP pack you can approve in one reply?"
-    )
-    return body, _cta_yes("draft the 3-post pack"), "Festival uses date/days from trigger and merchant offer.", "vera_festival_v1"
+    ptag = _place_tag(facts)
+    when = f" ({date})" if date else ""
+    until = f" — {days} days left" if days is not None else ""
+    offer_bit = f" Lead with {offer}." if offer else " Lead with a clear service+price."
+    if mix:
+        body = (
+            f"{who}{ptag}, {fest}{when}{until} — slots jaldi fill hote hain.{offer_bit} "
+            "3-post GBP festival pack bheju (1 reply mein approve)? Reply YES."
+        )
+    else:
+        body = (
+            f"{who}{ptag}, {fest}{when}{until} — local slots book out early.{offer_bit} "
+            "Want a 3-post GBP pack ready to approve in one tap? Reply YES."
+        )
+    return body, _cta_yes("draft the 3-post pack"), "Festival uses business name, locality, date/days, and merchant offer.", "vera_festival_v1"
 
 
 def _bridal(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -267,33 +332,34 @@ def _bridal(slug, mix, who, facts, category, merchant, trigger, customer, payloa
     biz = facts.get("biz")
     nxt = payload.get("next_step_window_open")
     body = (
-        f"Hi {name}, {biz} here. Bridal trial {trial}. Wedding {wdate}"
-        f"{' — ' + str(days) + ' days out' if days is not None else ''}. "
-        f"Next window: {nxt or 'skin/hair prep'}. Reply YES to lock a prep slot."
+        f"Hi {name}, {biz} here. Bridal trial completed on {trial}. Wedding {wdate}"
+        f"{' (' + str(days) + ' days out)' if days is not None else ''}. "
+        f"Next prep window: {nxt or 'skin/hair prep'}. Reply YES to lock your slot."
     )
     return body, _cta_yes("lock a prep slot"), "Bridal follow-up uses wedding date, trial date, and next-step window.", "vera_bridal_v1"
 
 
 def _curious(slug, mix, who, facts, category, merchant, trigger, customer, payload):
-    ask = payload.get("ask_template") or "what_service_in_demand_this_week"
     calls = facts.get("calls")
     views = facts.get("views")
-    loc = facts.get("locality")
+    ptag = _place_tag(facts)
+    loc = facts.get("locality") or "your area"
     stat = ""
     if calls is not None and views is not None:
-        stat = f" This month: {num(views)} views, {num(calls)} calls in {loc}."
+        stat = f" This month{ptag}: {num(views)} views, {num(calls)} calls."
     body = (
-        f"{who}, quick curiosity — not a pitch.{stat} "
-        f"What's the one service walking in most this week in {loc}? "
-        "I'll map it against your GBP posts."
+        f"{who}, quick question — not a pitch.{stat} "
+        f"Which single service is walking in most this week in {loc}? "
+        "Reply with the service name and I'll map it against your GBP posts."
     )
-    return body, _cta_open(), "Curious-ask uses merchant locality + live views/calls; no fake demand number.", "vera_curious_v1"
+    return body, _cta_open(), "Curious-ask uses business name, locality, and live views/calls.", "vera_curious_v1"
 
 
 def _winback(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     days = payload.get("days_since_expiry") or ((merchant.get("subscription") or {}).get("days_since_expiry"))
     dip = payload.get("perf_dip_pct")
     lapsed = payload.get("lapsed_customers_added_since_expiry")
+    ptag = _place_tag(facts)
     bits = []
     if days is not None:
         bits.append(f"Pro paused {days} days")
@@ -303,10 +369,10 @@ def _winback(slug, mix, who, facts, category, merchant, trigger, customer, paylo
         bits.append(f"{num(lapsed)} extra lapsed customers since pause")
     proof = "; ".join(bits) if bits else f"{facts.get('biz')} listing is paused"
     body = (
-        f"{who}, not nagging — {proof}. Restarting posts is a 2-min tap, not a sales call. "
-        "Want a 7-day restart plan with one GBP post?"
+        f"{who}{ptag}, quick heads-up — {proof}. Restarting posts takes 2 mins, not a sales call. "
+        "Want a 7-day restart plan with one ready GBP post? Reply YES."
     )
-    return body, _cta_yes("send the 7-day restart plan"), "Winback uses expiry, dip, and lapsed counts from the trigger.", "vera_winback_v1"
+    return body, _cta_yes("send the 7-day restart plan"), "Winback uses business name, expiry, dip, and lapsed counts.", "vera_winback_v1"
 
 
 def _ipl(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -314,12 +380,13 @@ def _ipl(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     venue = payload.get("venue")
     time = payload.get("match_time_iso")
     offer = facts.get("offer")
+    ptag = _place_tag(facts)
     offer_bit = f" You already have {offer} live." if offer else ""
     body = (
-        f"{who}, {match} tonight at {venue} ({time}). Weeknight/weekend mix is in the trigger. "
-        f"{offer_bit} Want a match-night WhatsApp + GBP post (food+timing only, no fake crowd claims)?"
+        f"{who}{ptag}, {match} tonight at {venue} ({time})."
+        f"{offer_bit} Want a match-night WhatsApp + GBP post ready before toss? Reply YES."
     )
-    return body, _cta_yes("draft the match-night post"), "IPL uses match, venue, time, and active offer only.", "vera_ipl_v1"
+    return body, _cta_yes("draft the match-night post"), "IPL uses business name, match, venue, time, and active offer.", "vera_ipl_v1"
 
 
 def _review_theme(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -327,35 +394,38 @@ def _review_theme(slug, mix, who, facts, category, merchant, trigger, customer, 
     n = payload.get("occurrences_30d")
     quote = payload.get("common_quote")
     trend = payload.get("trend")
+    ptag = _place_tag(facts)
     q = f' Quote: "{quote}".' if quote else ""
     body = (
-        f"{who}, review pattern: '{theme}' showed up {num(n)} times in 30d ({trend}).{q} "
-        "I can draft a one-line GBP reply + an ops note. Want the draft?"
+        f"{who}{ptag}, review pattern: '{theme}' appeared {num(n)} times in 30d ({trend}).{q} "
+        "Want a 1-line GBP reply + ops note to protect your rating? Reply YES."
     )
-    return body, _cta_yes("send the reply draft"), "Review theme uses occurrence count and the merchant's own quote.", "vera_review_theme_v1"
+    return body, _cta_yes("send the reply draft"), "Review theme uses business name, occurrence count, and quote.", "vera_review_theme_v1"
 
 
 def _milestone(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     metric = payload.get("metric")
     now = payload.get("value_now")
     goal = payload.get("milestone_value")
+    ptag = _place_tag(facts)
     body = (
-        f"{who}, {metric} is at {num(now)} — {num(goal)} is close. "
-        "A short 'thank you + one photo' post usually converts the last few reviews. Draft it?"
+        f"{who}{ptag}, {metric} hit {num(now)} — just short of {num(goal)}. "
+        "A short 'thank you + photo' post converts the final few. Draft it now? Reply YES."
     )
-    return body, _cta_yes("draft the thank-you post"), "Milestone uses value_now and milestone_value from trigger.", "vera_milestone_v1"
+    return body, _cta_yes("draft the thank-you post"), "Milestone uses business name, value_now, and milestone_value.", "vera_milestone_v1"
 
 
 def _planning(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     topic = payload.get("intent_topic")
     last = payload.get("merchant_last_message")
     offer = facts.get("offer")
-    offer_bit = f" Anchor on {offer}." if offer else ""
+    ptag = _place_tag(facts)
+    offer_bit = f" Anchored on {offer}." if offer else ""
     body = (
-        f"{who}, you said: \"{last}\". Switching to action on {topic}. "
-        f"{offer_bit} I'll send a 1-page package (price, covers, SLA) — you edit numbers, I publish. Ready?"
+        f"{who}{ptag}, moving straight to action on {topic} (per your note: \"{last}\")."
+        f"{offer_bit} Ready for the 1-page package to review and publish? Reply YES."
     )
-    return body, _cta_yes("send the 1-page package"), "Planning honors merchant intent and does not re-qualify.", "vera_planning_v1"
+    return body, _cta_yes("send the 1-page package"), "Planning honors merchant intent with business context.", "vera_planning_v1"
 
 
 def _seasonal_dip(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -363,12 +433,13 @@ def _seasonal_dip(slug, mix, who, facts, category, merchant, trigger, customer, 
     note = payload.get("season_note")
     metric = payload.get("metric") or "views"
     offer = facts.get("offer") or first_active_offer_title(merchant, category)
+    ptag = _place_tag(facts)
     offer_bit = f" Counter with {offer} on weekday evenings." if offer else ""
     body = (
-        f"{who}, {metric} {pct(delta)} this week — expected seasonal ({note}), not a listing failure. "
-        f"{offer_bit} Want a May recovery calendar (4 posts)?"
+        f"{who}{ptag}, {metric} {pct(delta)} this week — expected seasonal shift ({note}), not a listing issue."
+        f"{offer_bit} Want a 4-post seasonal recovery calendar? Reply YES."
     )
-    return body, _cta_yes("send the May calendar"), "Seasonal dip names the season note and real delta; no panic copy.", "vera_seasonal_dip_v1"
+    return body, _cta_yes("send the recovery calendar"), "Seasonal dip names business, season note, and real delta.", "vera_seasonal_dip_v1"
 
 
 def _lapsed_customer(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -377,13 +448,13 @@ def _lapsed_customer(slug, mix, who, facts, category, merchant, trigger, custome
     focus = payload.get("previous_focus")
     biz = facts.get("biz")
     offer = facts.get("offer")
-    offer_bit = f" {offer} is live if useful." if offer else ""
+    offer_bit = f" {offer} is active this week." if offer else ""
     body = (
         f"Hi {name}, {biz} here. It's been {num(days)} days"
-        f"{' since your ' + focus + ' block' if focus else ''}.{offer_bit} "
-        "Reply YES if you want a restart slot this week."
+        f"{' since your ' + focus + ' session' if focus else ''}.{offer_bit} "
+        "Reply YES to hold a restart slot this week."
     )
-    return body, _cta_yes("hold a restart slot"), "Lapsed customer uses days since visit and prior focus only.", "vera_lapsed_cx_v1"
+    return body, _cta_yes("hold a restart slot"), "Lapsed customer uses days since visit, prior focus, and active offer.", "vera_lapsed_cx_v1"
 
 
 def _trial(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -392,10 +463,10 @@ def _trial(slug, mix, who, facts, category, merchant, trigger, customer, payload
     opts = payload.get("next_session_options") or []
     label = opts[0].get("label") if opts else None
     biz = facts.get("biz")
-    slot = f" Next: {label}." if label else ""
+    slot = f" Next available slot: {label}." if label else ""
     body = (
-        f"Hi {name}, {biz} here. Trial on {trial}.{slot} "
-        "Reply YES to book that slot (or send another time)."
+        f"Hi {name}, {biz} here. Following up on your trial on {trial}.{slot} "
+        "Reply YES to lock that slot."
     )
     return body, _cta_yes("book the listed slot"), "Trial follow-up uses trial date and listed session option.", "vera_trial_v1"
 
@@ -405,12 +476,13 @@ def _supply(slug, mix, who, facts, category, merchant, trigger, customer, payloa
     batches = payload.get("affected_batches") or []
     mfr = payload.get("manufacturer")
     alert = payload.get("alert_id")
+    ptag = _place_tag(facts)
     batch_txt = ", ".join(str(b) for b in batches[:4])
     body = (
-        f"{who}, supply alert {alert}: {mol} batches {batch_txt} ({mfr}). "
-        "Check shelf + stop dispensing those lots. Want a customer SMS template for anyone recently sold these batches?"
+        f"{who}{ptag}, urgent supply alert {alert}: {mol} batches {batch_txt} ({mfr}). "
+        "Quarantine shelf stock immediately. Want a patient recall SMS template for recent buyers? Reply YES."
     )
-    return body, _cta_yes("send the customer SMS template"), "Supply alert quotes molecule, batches, manufacturer from trigger.", "vera_supply_v1"
+    return body, _cta_yes("send the customer SMS template"), "Supply alert quotes business, molecule, batches, and manufacturer.", "vera_supply_v1"
 
 
 def _refill(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -421,34 +493,36 @@ def _refill(slug, mix, who, facts, category, merchant, trigger, customer, payloa
     biz = facts.get("biz")
     mol_txt = ", ".join(str(m) for m in mols)
     body = (
-        f"Hi {name}, {biz} here. Refill for {mol_txt}. Last refill {last}; stock-out around {out}. "
-        "Home delivery is on your saved address if you still want it. Reply YES to dispatch."
+        f"Hi {name}, {biz} here. Refill due for {mol_txt} (last refill {last}; runs out {out}). "
+        "We can dispatch to your saved address today. Reply YES to confirm."
     )
-    return body, _cta_yes("dispatch the refill"), "Chronic refill uses molecule list, last refill, stock-out timestamp.", "vera_refill_v1"
+    return body, _cta_yes("dispatch the refill"), "Chronic refill uses molecule list, last refill, and stock-out date.", "vera_refill_v1"
 
 
 def _cat_seasonal(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     season = payload.get("season")
     trends = payload.get("trends") or []
+    ptag = _place_tag(facts)
     t = "; ".join(str(x) for x in trends[:4])
     body = (
-        f"{who}, {season} shelf signal: {t}. "
-        "Want a 6-line planogram note (what to front-face this week)?"
+        f"{who}{ptag}, {season} demand signal: {t}. "
+        "Want a 6-line front-facing planogram note for this week? Reply YES."
     )
-    return body, _cta_yes("send the planogram note"), "Seasonal category uses listed trend strings only.", "vera_cat_seasonal_v1"
+    return body, _cta_yes("send the planogram note"), "Seasonal category uses business context and listed trend strings.", "vera_cat_seasonal_v1"
 
 
 def _unverified(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     path = payload.get("verification_path")
     uplift = payload.get("estimated_uplift_pct")
     views = facts.get("views")
-    view_bit = f" You already get {num(views)} views/30d unverified." if views is not None else ""
-    up = f" Similar listings see ~{pct(uplift)} more actions after verify." if uplift is not None else ""
+    ptag = _place_tag(facts)
+    view_bit = f" You're already getting {num(views)} views/30d unverified." if views is not None else ""
+    up = f" Verified listings see ~{pct(uplift)} more actions." if uplift is not None else ""
     body = (
-        f"{who}, GBP still unverified ({path}).{view_bit}{up} "
-        "I can start the postcard/phone flow and tell you exactly what to tap. Shall I?"
+        f"{who}{ptag}, GBP is still unverified ({path}).{view_bit}{up} "
+        "Want me to initiate verification and send the exact steps? Reply YES."
     )
-    return body, _cta_yes("start verification"), "Unverified GBP uses path, estimated uplift, and merchant views.", "vera_gbp_v1"
+    return body, _cta_yes("start verification"), "Unverified GBP uses business name, path, uplift, and views.", "vera_gbp_v1"
 
 
 def _cde(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -458,11 +532,12 @@ def _cde(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     credits = payload.get("credits") or item.get("credits")
     fee = payload.get("fee")
     src = item.get("source") or ""
+    ptag = _place_tag(facts)
     body = (
-        f"{who}, CDE: {title} on {date}. {num(credits)} credits. Fee: {fee}. {src}. "
-        "Want a calendar hold + the registration line?"
+        f"{who}{ptag}, CDE alert: {title} on {date} ({num(credits)} credits, fee: {fee}, {src}). "
+        "Want a calendar hold + direct registration link? Reply YES."
     )
-    return body, _cta_yes("send the registration line"), "CDE uses digest item title/date/credits from category + trigger.", "vera_cde_v1"
+    return body, _cta_yes("send the registration line"), "CDE uses business context and digest item title/date/credits.", "vera_cde_v1"
 
 
 def _competitor(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -471,12 +546,13 @@ def _competitor(slug, mix, who, facts, category, merchant, trigger, customer, pa
     their = payload.get("their_offer")
     opened = payload.get("opened_date")
     ours = facts.get("offer")
-    ours_bit = f" You already run {ours}." if ours else ""
+    ptag = _place_tag(facts)
+    ours_bit = f" You already have {ours} live." if ours else ""
     body = (
-        f"{who}, {name} opened {km} km away on {opened} with {their}.{ours_bit} "
-        "Not a price war — want a GBP post that states your service+price and wait-time honestly?"
+        f"{who}{ptag}, {name} opened {km} km away on {opened} promoting {their}.{ours_bit} "
+        "No price war — want a GBP post highlighting your verified offer and wait-time? Reply YES."
     )
-    return body, _cta_yes("draft the comparison-safe post"), "Competitor uses name, distance, offer, date from trigger.", "vera_competitor_v1"
+    return body, _cta_yes("draft the comparison-safe post"), "Competitor uses business context, competitor distance, offer, and date.", "vera_competitor_v1"
 
 
 def _perf_spike(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -484,26 +560,27 @@ def _perf_spike(slug, mix, who, facts, category, merchant, trigger, customer, pa
     delta = payload.get("delta_pct")
     driver = payload.get("likely_driver")
     vs = payload.get("vs_baseline")
+    ptag = _place_tag(facts)
     body = (
-        f"{who}, {metric} {pct(delta)} in {payload.get('window') or '7d'}"
+        f"{who}{ptag}, {metric} surged {pct(delta)} in {payload.get('window') or '7d'}"
         f"{' vs baseline ' + str(vs) if vs is not None else ''}."
-        f"{' Likely driver: ' + str(driver) + '.' if driver else ''} "
-        "Want me to double-down with one follow-up post while the spike is warm?"
+        f"{' Driver: ' + str(driver) + '.' if driver else ''} "
+        "Want one follow-up GBP post to capture this momentum? Reply YES."
     )
-    return body, _cta_yes("draft the follow-up post"), "Spike uses delta, baseline, and stated driver only.", "vera_perf_spike_v1"
+    return body, _cta_yes("draft the follow-up post"), "Spike uses business context, delta, baseline, and stated driver.", "vera_perf_spike_v1"
 
 
 def _dormant(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     days = payload.get("days_since_last_merchant_message")
     topic = payload.get("last_topic")
-    loc = facts.get("locality")
+    ptag = _place_tag(facts)
     offer = facts.get("offer")
-    offer_bit = f" I can also relaunch {offer}." if offer else ""
+    offer_bit = f" Relaunching {offer} is ready." if offer else ""
     body = (
-        f"{who}, {num(days)} days quiet after {topic}. Not a guilt trip — one useful thing for {loc}:{offer_bit} "
-        "Want a single GBP post draft, then I'll stay out of the way?"
+        f"{who}{ptag}, {num(days)} days quiet since {topic}.{offer_bit} "
+        "Want one ready-to-publish GBP post draft (zero follow-up spam)? Reply YES."
     )
-    return body, _cta_yes("send one post draft"), "Dormancy uses days-since and last topic from trigger.", "vera_dormant_v1"
+    return body, _cta_yes("send one post draft"), "Dormancy uses business context, days-since, and last topic.", "vera_dormant_v1"
 
 
 def _appt(slug, mix, who, facts, category, merchant, trigger, customer, payload):
@@ -511,34 +588,30 @@ def _appt(slug, mix, who, facts, category, merchant, trigger, customer, payload)
     when = payload.get("slot_label") or payload.get("iso") or payload.get("appointment_iso")
     biz = facts.get("biz")
     body = (
-        f"Hi {name}, reminder from {biz}: appointment {when}. Reply YES to confirm or send a new time."
+        f"Hi {name}, reminder from {biz}: your appointment is scheduled for {when}. Reply YES to confirm."
     )
-    return body, _cta_yes("confirm the appointment"), "Appointment reminder uses customer name and slot from payload.", "vera_appt_v1"
+    return body, _cta_yes("confirm the appointment"), "Appointment reminder uses customer name, business, and slot.", "vera_appt_v1"
 
 
 def _generic(slug, mix, who, facts, category, merchant, trigger, customer, payload):
     """Fallback: quote whatever facts exist; never invent search volumes or prices."""
     kind = trigger.get("kind")
-    place = facts.get("place")
+    ptag = _place_tag(facts)
     offer = facts.get("offer")
     views = facts.get("views")
     calls = facts.get("calls")
-    bits = [f"{who}", f"{place}" if place else "", f"trigger={kind}"]
     payload_bits = []
     for k, v in list(payload.items())[:6]:
-        if v is None or v is True and k == "placeholder":
+        if v is None or (v is True and k == "placeholder"):
             continue
-        if isinstance(v, (dict, list)):
-            payload_bits.append(f"{k}={v}")
-        else:
-            payload_bits.append(f"{k}={v}")
+        payload_bits.append(f"{k}={v}")
     perf_bit = ""
     if views is not None or calls is not None:
-        perf_bit = f" Snapshot: views={num(views)}, calls={num(calls)}."
+        perf_bit = f" Snapshot: {num(views)} views, {num(calls)} calls."
     offer_bit = f" Active offer: {offer}." if offer else ""
     extra = (" " + "; ".join(str(x) for x in payload_bits[:4]) + ".") if payload_bits else ""
     body = (
-        f"{' · '.join([b for b in bits if b])}.{perf_bit}{offer_bit}{extra} "
-        "Want me to draft the next action from this signal?"
+        f"{who}{ptag} ({kind}):{perf_bit}{offer_bit}{extra} "
+        "Want me to draft the next action from this signal? Reply YES."
     )
-    return body, _cta_yes("draft the next action"), "Generic path quotes trigger payload + merchant snapshot only.", "vera_generic_v1"
+    return body, _cta_yes("draft the next action"), "Generic path quotes business, trigger payload, and merchant snapshot.", "vera_generic_v1"
