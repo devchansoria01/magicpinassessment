@@ -25,4 +25,4 @@ jobs:
             --retry 2 \
             --retry-all-errors \
             --retry-delay 5 \
-            https://magicpinveraai-v8gw.onrender.com/v1/healthz
+            https://magicpinbackend-58at.onrender.com/v1/healthz
